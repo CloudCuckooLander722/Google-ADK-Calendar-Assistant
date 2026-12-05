@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from agents.tool_errors import report_tool_error
+from adk_agents.tool_errors import report_tool_error
 from tools.workspace_tools import (
     _create_document,
     _create_slidedeck,
@@ -27,12 +27,14 @@ from tools.workspace_tools import (
     read_drive_file,
     move_drive_file,
     rank_folders,
+    delete_drive_file,
 )
 
 
 # PYDANTIC SCHEMAS FOR DETERMINISTIC CONFIGURATION
 WorkspaceCategory = Literal[
     "DOCUMENT_CREATION",
+    "DOCUMENT_DELETION",
     "FOLDER_CREATION",
     "FOLDER_DELETION",
     "DOCUMENT_MOVEMENT",
@@ -135,6 +137,8 @@ router_agent = LlmAgent(
         "creating that folder when none matches, is part of this category, not FOLDER_CREATION.\n"
         "- 'FOLDER_CREATION': the user only asks for a new Drive folder, with no file to make or move "
         "(e.g., 'Make a folder called Chem Labs').\n"
+        "- 'DOCUMENT_DELETION': the user asks to delete or remove a Drive file (a Doc, Slides deck, PDF, "
+        "or other document), not a folder.\n"
         "- 'FOLDER_DELETION': the user asks to delete or remove a Drive folder.\n"
         "- 'DOCUMENT_MOVEMENT': move an existing file into a Drive folder "
         "(e.g., 'Move this PDF to drive folder \"Atlantic Salmon Research Project\"'). Creating the "
@@ -153,7 +157,7 @@ router_agent = LlmAgent(
 )
 
 CONFIDENCE_THRESHOLD = 0.60
-ROUTES = ("DOCUMENT_CREATION", "FOLDER_CREATION", "FOLDER_DELETION", "DOCUMENT_MOVEMENT")
+ROUTES = ("DOCUMENT_CREATION", "DOCUMENT_DELETION", "FOLDER_CREATION", "FOLDER_DELETION", "DOCUMENT_MOVEMENT")
 
 
 def router(node_input: Union[WorkspaceCommand, dict], ctx: Context) -> Event:
@@ -387,6 +391,53 @@ async def confirm_folder_deletion(ctx: Context, node_input: Optional[dict] = Non
     decision = DeleteDecision.model_validate({k: v for k, v in dict(answer).items() if v is not None})
     yield Event(route="DELETE" if decision.approve else "CANCEL", output=target)
 
+# --- DOCUMENT_DELETION: find -> ask the user -> trash ---------------------------------------------
+
+class FileToDelete(BaseModel):
+    found: bool = Field(description="True if one file clearly matches the request.")
+    file_id: Optional[str] = Field(default=None, description="The matching file's id.")
+    file_name: Optional[str] = Field(default=None, description="The matching file's name.")
+    note: str = Field(default="", description="If not found or ambiguous: the candidates, or what's missing.")
+
+
+file_lookup_agent = LlmAgent(
+    name="file_lookup_agent",
+    model="gemini-2.5-flash",
+    description="Finds the Drive file the user wants to delete; never deletes anything itself.",
+    generate_content_config=types.GenerateContentConfig(temperature=0.0),
+    instruction=(
+        "Find the Drive file the user wants to delete. Call `search_drive_files` with its name.\n"
+        "- If exactly one file matches, set found=true with its id and name.\n"
+        "- If none match, or several match and it isn't clear which one, set found=false and list the "
+        "candidates' names in `note` so the user can say which one."
+    ),
+    tools=[search_drive_files],
+    on_tool_error_callback=report_tool_error,
+    output_schema=FileToDelete,
+    output_key="file_to_delete",
+)
+
+
+@node(rerun_on_resume=True)
+async def confirm_file_deletion(ctx: Context, node_input: Optional[dict] = None):
+    """Asks before trashing a file."""
+    target = node_input or ctx.state.get("file_to_delete") or {}
+    if not target.get("found") or not target.get("file_id"):
+        yield Event(route="NOT_FOUND", output=target.get("note") or "")
+        return
+    answer = ctx.resume_inputs.get("CONFIRM_DELETE")
+    if answer is None:
+        yield RequestInput(
+            interrupt_id="CONFIRM_DELETE",
+            message=(f"Delete the file \"{target['file_name']}\"? "
+                     "It goes to your Drive trash, where you can restore it for 30 days."),
+            response_schema=DeleteDecision,
+            payload=target,
+        )
+        return
+    decision = DeleteDecision.model_validate({k: v for k, v in dict(answer).items() if v is not None})
+    yield Event(route="DELETE" if decision.approve else "CANCEL", output=target)
+
 
 def trash_folder(node_input: dict, ctx: Context) -> str:
     """Runs only after the user said yes in confirm_folder_deletion."""
@@ -396,13 +447,30 @@ def trash_folder(node_input: dict, ctx: Context) -> str:
         return f"I couldn't delete \"{node_input.get('folder_name')}\": {error}"
 
 
+def trash_file(node_input: dict, ctx: Context) -> str:
+    """Runs only after the user said yes in confirm_file_deletion."""
+    try:
+        return delete_drive_file(node_input["file_id"])
+    except ValueError as error:
+        return f"I couldn't delete \"{node_input.get('file_name')}\": {error}"
+
+
 def reply_folder_not_found(node_input: Optional[str] = None) -> str:
     detail = f" {node_input}" if node_input else ""
     return f"I couldn't tell which folder to delete, so I didn't delete anything.{detail}"
 
 
+def reply_file_not_found(node_input: Optional[str] = None) -> str:
+    detail = f" {node_input}" if node_input else ""
+    return f"I couldn't tell which file to delete, so I didn't delete anything.{detail}"
+
+
 def reply_kept(node_input=None) -> str:
     return "Okay, I kept the folder."
+
+
+def reply_kept_file(node_input=None) -> str:
+    return "Okay, I kept the file."
 
 
 # --- DOCUMENT_MOVEMENT -----------------------------------------------------------------------------
@@ -437,6 +505,7 @@ workspace_agent = Workflow(
             router,
             {
                 "DOCUMENT_CREATION": content_agent,
+                "DOCUMENT_DELETION": file_lookup_agent,
                 "FOLDER_CREATION": folder_creation_agent,
                 "FOLDER_DELETION": folder_lookup_agent,
                 "DOCUMENT_MOVEMENT": document_movement_agent,
@@ -444,6 +513,8 @@ workspace_agent = Workflow(
             },
         ),
         (content_agent, find_folder, confirm_folder),
+        (file_lookup_agent, confirm_file_deletion),
+        (confirm_file_deletion, {"DELETE": trash_file, "CANCEL": reply_kept_file, "NOT_FOUND": reply_file_not_found}),
         (confirm_folder, {"CREATE": document_creation_agent, "CANCEL": reply_cancelled}),
         (folder_lookup_agent, confirm_folder_deletion),
         (confirm_folder_deletion, {"DELETE": trash_folder, "CANCEL": reply_kept, "NOT_FOUND": reply_folder_not_found}),

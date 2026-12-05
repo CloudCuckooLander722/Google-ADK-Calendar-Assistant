@@ -41,7 +41,7 @@ from tools.calendar_tools import (
     search_tasks,
 )
 from tools.maps_tools import resolve_address
-from agents.tool_errors import report_tool_error
+from adk_agents.tool_errors import report_tool_error
 
 
 MODEL = "gemini-2.5-flash"

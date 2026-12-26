@@ -342,6 +342,29 @@ def move_drive_file(file_id: str, folder_id: str) -> Dict:
     except HttpError as error:
         raise ValueError(f"Failed to move file {file_id} to folder {folder_id}: {error}")
 
+def delete_drive_file(file_id: str) -> str:
+    """
+    Moves a Drive file to the trash. It can be restored from the trash for 30 days.
+
+    Args:
+        file_id: The file's id, from search_drive_files.
+    """
+
+    if not (file_id or "").strip():
+        raise ValueError("file_id is required.")
+    drive = _drive()
+
+    try:
+        file = drive.files().update(
+            fileId=file_id,
+            body={"trashed": True},
+            fields="id, name",
+            supportsAllDrives=True,
+        ).execute()
+        return f"Moved file '{file.get('name', file_id)}' to the trash."
+    except HttpError as error:
+        raise ValueError(f"Failed to delete file {file_id}: {error}")
+
 
 # --- Google Doc --------------------------------------------------------------------------
 

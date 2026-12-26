@@ -11,7 +11,10 @@ from google.adk.sessions import InMemorySessionService
 from google.adk.runners import Runner
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
-
+from google.adk.apps import App
+from google.adk.plugins.save_files_as_artifacts_plugin import SaveFilesAsArtifactsPlugin
+from google.adk.artifacts import InMemoryArtifactService
+from google import genai
 import sys
 from pathlib import Path
 
@@ -60,6 +63,8 @@ DRIVE_API_URL = "https://www.googleapis.com/drive/v3/files"
 # Gemini rejects requests whose inline data is larger than ~20 MB in total.
 MAX_INLINE_BYTES = 20 * 1024 * 1024
 
+
+genai_client = genai.Client()
 
 def _read_attachment(attachment) -> tuple[str, bytes]:
     """
@@ -195,11 +200,22 @@ def initialize_adk() -> Runner:
     Per-user state lives in the sessions inside it (see start_conversation),
     never in the cached object itself.
     """
-    session_service = InMemorySessionService() # ADK's default in-memory session service for storing session data.
+    session_service = InMemorySessionService()
+    artifact_service = InMemoryArtifactService()
+
+    app = App(
+        name='workflow_assistant_app',
+        plugins=[SaveFilesAsArtifactsPlugin()],
+        root_agent=root_agent
+    )
+
+    
+    # ADK's default in-memory session service for storing session data.
     return Runner( # The ADK Runner orchestrates the agent's execution.
-        agent=root_agent,
+        app=app,
         app_name=APP_NAME_FOR_ADK,
         session_service=session_service,
+        artifact_service=artifact_service,
         auto_create_session=True
     )
 
@@ -341,7 +357,7 @@ def answer_from_reply(question: dict, reply: str) -> dict | None:
         "(e.g. 'yes' / 'sounds good' approve; 'no' / 'stop' cancel or decline). Set answers_the_question "
         "to false only if the reply is about something else entirely."
     )
-    result = genai.Client().models.generate_content(
+    result = genai_client.models.generate_content(
         model=ANSWER_MODEL,
         contents=prompt,
         config=genai_types.GenerateContentConfig(

@@ -51,6 +51,7 @@ def check_creds():
     return creds
 
 
+
 def _build(api: str, version: str):
     creds = check_creds()
     if not creds:

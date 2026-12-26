@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 def test_oauth_login_uses_credentials_path_variable_only():
-    source = Path("my-adk-agent/google_oauth/oauth_login.py").read_text()
+    source = Path("my-adk-agent/authentication_login/oauth_login.py").read_text()
 
     assert "CREDS_PATH" not in source
     assert "def _resolve_credentials_path" in source
@@ -11,7 +11,7 @@ def test_oauth_login_uses_credentials_path_variable_only():
 
 
 def test_google_oauth_creds_db_uses_firestore_and_requires_encryption_key():
-    source = Path("my-adk-agent/google_oauth/creds_db.py").read_text()
+    source = Path("my-adk-agent/authentication_login/creds_db.py").read_text()
 
     assert "from google.cloud import firestore" in source
     assert "GOOGLE_CREDS_ENCRYPTION_KEY" in source
@@ -20,7 +20,7 @@ def test_google_oauth_creds_db_uses_firestore_and_requires_encryption_key():
 
 
 def test_calendar_agent_prompt_requires_cal_newport_style_creation_summary():
-    source = Path("my-adk-agent/agents/calendar_agent.py").read_text()
+    source = Path("my-adk-agent/adk_agents/calendar_agent.py").read_text()
 
     assert "Cal Newport" in source
     assert "AI-generated summary" in source
@@ -28,16 +28,16 @@ def test_calendar_agent_prompt_requires_cal_newport_style_creation_summary():
 
 
 def test_creds_db_preserves_refresh_token_on_merge_and_supports_delete():
-    source = Path("my-adk-agent/google_oauth/creds_db.py").read_text()
+    source = Path("my-adk-agent/authentication_login/creds_db.py").read_text()
 
     assert "def upsert_credentials" in source
-    assert "def get_credentials_dict" in source
+    assert "def _get_creds_dict" in source
     assert "def delete_credentials" in source
     assert "merge=True" in source
 
 
 def test_oauth_login_supports_env_or_repo_credentials_fallback_and_homepage_about_style():
-    oauth_source = Path("my-adk-agent/google_oauth/oauth_login.py").read_text()
+    oauth_source = Path("my-adk-agent/authentication_login/oauth_login.py").read_text()
     home_source = Path("my-adk-agent/ui/home.py").read_text()
 
     assert "def _resolve_credentials_path" in oauth_source

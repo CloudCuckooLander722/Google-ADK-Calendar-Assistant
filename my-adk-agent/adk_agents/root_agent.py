@@ -63,20 +63,21 @@ def router_agent(node_input: types.Content, ctx: Context) -> dict:
             "type": "choice",
             "instructions": "Does the provided input resemble any of the following categories? (e.g SCHEDULING, CONSULTING, WORKSPACE, UNKNOWN)",
             "criteria" : {
-                "SCHEDULING": "Scheduling, moving, canceling, and tracking tasks and events in Google Calendar.",
+                "SCHEDULING": """Scheduling, moving, canceling, and tracking tasks and events in Google Calendar."
+                (such as work sessions, dates, meetings, community events, meetups, part-time jobs, appointments) """,
                 "CONSULTING": (
-                    "Requests for advice, strategy, recommendations, or multi-step plans "
-                    "(such as travel itineraries, study schedules, project roadmaps, or "
-                    "decision-making guidance). Excludes direct execution of specific "
+                    "Requests for advice, strategy, recommendations, or multi-step plans ",
+                    "(such as travel itineraries, study schedules, project roadmaps, or ",
+                    "decision-making guidance). Excludes direct execution of specific ",
                     "workspace tool actions like sending emails or creating calendar events."
                 ),
                 "WORKSPACE": (
                     "Requests for creating, deleting, or moving documents (e.g. slides, docs, pdfs) or folders (e.g. Google Drive folders)."
                 ),
                 "UNKNOWN": (
-                     "Incomprehensible, ambiguous, or off-topic inputs that do not clearly "
-                     "align with SCHEDULING, CONSULTING, or WORKSPACE (e.g., random gibberish, "
-                     "general chit-chat, or requests for unsupported external actions)."
+                     "Incomprehensible, ambiguous, or off-topic inputs that do not clearly ",
+                     "align with SCHEDULING, CONSULTING, or WORKSPACE (e.g., random gibberish, ",
+                     "general chit-chat, or requests for unsupported external actions).",
                 )
             },
 
